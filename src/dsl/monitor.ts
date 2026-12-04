@@ -85,6 +85,11 @@ export type MonitorConfig = {
   type?: string;
   tags?: string[];
   fields?: Record<string, string>;
+  /**
+   * Heartbeat processors applied to events produced by this monitor.
+   * Processor configuration is passed through to Heartbeat unchanged.
+   */
+  processors?: Array<Record<string, unknown>>;
   schedule?: typeof ALLOWED_SCHEDULES[number];
   enabled?: boolean;
   locations?: SyntheticsLocationsType[];
@@ -134,6 +139,13 @@ export class Monitor {
    * merging the values coming from CLI and Synthetics config file
    */
   update(globalOpts: MonitorConfig = {}) {
+    const hasProcessors =
+      globalOpts.processors !== undefined ||
+      this.config.processors !== undefined;
+    const processors = [
+      ...(globalOpts.processors ?? []),
+      ...(this.config.processors ?? []),
+    ];
     this.config = merge(globalOpts, this.config, {
       arrayMerge(target, source) {
         if (source && source.length > 0) {
@@ -142,6 +154,11 @@ export class Monitor {
         return target;
       },
     });
+    // Processor order is meaningful, and duplicate processors may be intentional.
+    // Keep global processors first, followed by monitor-specific processors.
+    if (hasProcessors) {
+      this.config.processors = processors;
+    }
   }
 
   get type() {

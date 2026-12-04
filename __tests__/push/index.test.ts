@@ -341,6 +341,56 @@ heartbeat.monitors:
     });
   });
 
+  it('forwards Heartbeat processors on push', async () => {
+    const globalProcessor = {
+      add_fields: {
+        target: 'synthetics.custom',
+        fields: { environment: 'test' },
+      },
+    };
+    const monitorProcessor = {
+      decode_json_fields: {
+        fields: ['http.response.body.content'],
+        target: 'response',
+        max_depth: 1,
+      },
+    };
+    await fakeProjectSetup(
+      {
+        project: { id: 'test-project', space: 'dummy', url: server.PREFIX },
+      },
+      { locations: ['test-loc'], schedule: 3, processors: [globalProcessor] }
+    );
+    const testJourney = join(PROJECT_DIR, 'processors.journey.ts');
+    await writeFile(
+      testJourney,
+      `import {journey, monitor} from '../../../';
+    journey('processors', () => monitor.use({
+      tags: ['processor-contract'],
+      processors: [${JSON.stringify(monitorProcessor)}],
+    }));`
+    );
+
+    const output = await runPush([
+      ...DEFAULT_ARGS,
+      '--tags',
+      'processor-contract',
+    ]);
+    await rm(testJourney, { force: true });
+    expect(output).toContain('✓ Pushed:');
+
+    const monitors = requests
+      .filter(r => r.req?.url?.includes('_bulk_update'))
+      .flatMap(r => r.body?.monitors);
+    const pushedMonitor = monitors.find(m =>
+      m.tags?.includes('processor-contract')
+    );
+    expect(pushedMonitor?.processors).toEqual([
+      globalProcessor,
+      monitorProcessor,
+    ]);
+  });
+
   ['8.5.0', '8.6.0'].forEach(version => {
     describe('API: ' + version, () => {
       let server: Server;

@@ -467,6 +467,7 @@ export default class Runner implements RunnerInfo {
       retestOnFailure: options.retestOnFailure,
       enabled: options.enabled,
       fields: options.fields,
+      processors: options.processors,
       spaces: Array.from(new Set([...(options.spaces ?? []), options.space])),
       namespace: options.namespace,
       maintenanceWindows: options.maintenanceWindows,
