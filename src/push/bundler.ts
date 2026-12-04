@@ -24,10 +24,9 @@
  */
 
 import path from 'path';
-import { unlink, readFile } from 'fs/promises';
-import { createWriteStream } from 'fs';
+import { unlink, readFile, writeFile } from 'fs/promises';
 import * as esbuild from 'esbuild';
-import archiver from 'archiver';
+import { zipSync, strToU8 } from 'fflate';
 import { commonOptions } from '../core/transform';
 import { SyntheticsBundlePlugin } from './plugin';
 
@@ -57,23 +56,16 @@ export class Bundler {
   }
 
   async zip(source: string, code: string, dest: string) {
-    return new Promise((fulfill, reject) => {
-      const output = createWriteStream(dest);
-      const archive = archiver('zip', {
-        zlib: { level: 9 },
-      });
-      archive.on('error', reject);
-      output.on('close', fulfill);
-      archive.pipe(output);
-      const relativePath = relativeToCwd(source);
-      // Date is fixed to Unix epoch so the file metadata is
-      // not modified everytime when files are bundled
-      archive.append(code, {
-        name: relativePath,
-        date: new Date('1970-01-01'),
-      });
-      archive.finalize();
+    const relativePath = relativeToCwd(source);
+    // Date is fixed so the file metadata is not modified everytime when
+    // files are bundled. 1980-01-01 is the earliest date a ZIP entry can hold.
+    const zipped = zipSync({
+      [relativePath]: [
+        strToU8(code),
+        { level: 9, mtime: new Date(1980, 0, 1) },
+      ],
     });
+    await writeFile(dest, zipped);
   }
 
   async build(entry: string, output: string) {
