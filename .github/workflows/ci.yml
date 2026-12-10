@@ -69,8 +69,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # .nvmrc (release Node) plus the Node version shipped in the Wolfi Heartbeat / Agent images
-        node-version: [22, 24]
+        # .nvmrc (release Node), the Node version shipped in the Wolfi Heartbeat / Agent images,
+        # and the latest Node LTS (26)
+        node-version: [22, 24, 26]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
