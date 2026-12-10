@@ -26,6 +26,7 @@
 import { createReadStream } from 'fs';
 import { writeFile, unlink, mkdir, rm } from 'fs/promises';
 import unzip from 'unzip-stream';
+import { unzipSync } from 'fflate';
 import { join } from 'path';
 import { generateTempPath } from '../../src/helpers';
 import { Bundler } from '../../src/push/bundler';
@@ -131,6 +132,18 @@ describe('Bundler', () => {
     const content1 = await bundler.build(journeyFile, generateTempPath());
     const content2 = await bundler.build(journeyFile, generateTempPath());
     expect(content1).toEqual(content2);
+  });
+
+  it('writes a fixed modification date to every entry', async () => {
+    const content = await bundler.build(journeyFile, generateTempPath());
+    const dates: Array<Date> = [];
+    unzipSync(Buffer.from(content, 'base64'), {
+      filter: file => {
+        dates.push(file.mtime);
+        return false;
+      },
+    });
+    expect(dates).toEqual([new Date(1980, 0, 1)]);
   });
 
   it('throw errors on incorrect path', async () => {
