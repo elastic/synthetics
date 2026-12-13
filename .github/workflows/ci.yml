@@ -14,8 +14,8 @@ jobs:
   lint:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           cache: npm
           node-version-file: .nvmrc
@@ -26,14 +26,14 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           cache: npm
           node-version-file: .nvmrc
       - run: npm ci
       - run: npm run build
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist
@@ -49,14 +49,14 @@ jobs:
         # and the latest Node LTS (26)
         node-version: [22, 24, 26]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           cache: npm
           node-version: ${{ matrix.node-version }}
       - run: npm ci
       - run: npm run test:unit -- --ci --reporters=default --reporters=jest-junit
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: test-results-test-node-${{ matrix.node-version }}
           path: "**/junit.xml"
@@ -74,13 +74,13 @@ jobs:
         # and the latest Node LTS (26)
         node-version: [22, 24, 26]
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v6
         with:
           cache: npm
           node-version: ${{ matrix.node-version }}
       - run: npm ci
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: dist
           path: dist
@@ -89,7 +89,7 @@ jobs:
         working-directory: __tests__/e2e
         env:
           TERM: xterm # this is needed for tput
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: test-results-e2e-test-node-${{ matrix.node-version }}
           path: "**/junit.xml"
