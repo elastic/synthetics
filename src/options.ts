@@ -25,8 +25,13 @@
 
 import merge from 'deepmerge';
 import { createOption } from 'commander';
-import { readConfig } from './config';
-import type { CliArgs, PushOptions, RunOptions } from './common_types';
+import { readCliConfig } from './config';
+import type {
+  CliArgs,
+  PushOptions,
+  RunOptions,
+  SyntheticsConfig,
+} from './common_types';
 import { isFile, THROTTLING_WARNING_MSG, warn } from './helpers';
 import { normalizePemCertificates } from './core/certs';
 import { readFileSync } from 'fs';
@@ -43,7 +48,8 @@ type Mode = 'run' | 'push';
  */
 export async function normalizeOptions(
   cliArgs: CliArgs,
-  mode: Mode = 'run'
+  mode: Mode = 'run',
+  config?: SyntheticsConfig
 ): Promise<RunOptions> {
   /**
    * Move filtering flags from the top level to filter object
@@ -66,10 +72,9 @@ export async function normalizeOptions(
   /**
    * Validate and read synthetics config file based on the environment
    */
-  const config =
-    cliArgs.config || !cliArgs.inline
-      ? await readConfig(options.environment, cliArgs.config)
-      : {};
+  if (config === undefined) {
+    config = await readCliConfig(cliArgs, options.environment);
+  }
 
   options.params = Object.freeze(merge(config.params, cliArgs.params || {}));
   options.fields = Object.freeze(

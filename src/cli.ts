@@ -42,7 +42,13 @@ import { globalSetup } from './loader';
 import { run } from './';
 import { runner } from './core/globals';
 import { SyntheticsLocations } from './dsl/monitor';
-import { push, loadSettings, validatePush, warnIfThrottled } from './push';
+import {
+  push,
+  getProjectSettings,
+  loadSettings,
+  validatePush,
+  warnIfThrottled,
+} from './push';
 import {
   formatLocations,
   getLocations,
@@ -160,9 +166,11 @@ program
   .version(version)
   .description('Run synthetic tests')
   .action(async (cliArgs: CliArgs) => {
-    const tearDown = await globalSetup(cliArgs, program.args);
+    let tearDown: () => void;
     try {
-      const options = await normalizeOptions(cliArgs, 'run');
+      const setup = await globalSetup(cliArgs, program.args);
+      tearDown = setup.tearDown;
+      const options = await normalizeOptions(cliArgs, 'run', setup.config);
       const results = await run(options);
       /**
        * Exit with error status if any journey fails
@@ -178,7 +186,7 @@ program
       console.error(e);
       process.exit(1);
     } finally {
-      tearDown();
+      tearDown?.();
     }
   });
 
@@ -257,11 +265,11 @@ program
   .action(async cmdOpts => {
     cmdOpts = { ...cmdOpts, ...program.opts() };
     const workDir = cwd();
-    const tearDown = await globalSetup({ inline: false, ...cmdOpts }, [
-      workDir,
-    ]);
+    let tearDown: () => void;
     try {
-      const settings = await loadSettings(cmdOpts.config);
+      const setup = await globalSetup({ inline: false, ...cmdOpts }, [workDir]);
+      tearDown = setup.tearDown;
+      const settings = getProjectSettings(setup.config);
       const options = (await normalizeOptions(
         {
           ...settings,
@@ -270,7 +278,8 @@ program
             proxy: proxySettings,
           },
         },
-        'push'
+        'push',
+        setup.config
       )) as PushOptions;
 
       //Set up global proxy agent if any of the related options are set
@@ -288,7 +297,7 @@ program
       e && console.error(e);
       process.exit(1);
     } finally {
-      tearDown();
+      tearDown?.();
     }
   });
 

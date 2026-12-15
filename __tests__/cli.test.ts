@@ -24,6 +24,7 @@
  */
 
 import { join } from 'path';
+import { mkdtemp, rm, writeFile } from 'fs/promises';
 import { devices } from 'playwright-core';
 import { Server } from './utils/server';
 import { CLIMock } from './utils/test-config';
@@ -62,6 +63,68 @@ describe('CLI', () => {
       .map(JSON.parse);
     return parsedLines.find(e => e.type === eventName);
   };
+
+  describe('custom bundle loaders', () => {
+    let projectDir: string;
+    const png =
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a0E0AAAAASUVORK5CYII=';
+
+    beforeEach(async () => {
+      projectDir = await mkdtemp(join(__dirname, 'bundle-loaders-'));
+      await Promise.all(
+        ['b64', 'url', 'bin'].map(ext =>
+          writeFile(
+            join(projectDir, `image.${ext}`),
+            Buffer.from(png, 'base64')
+          )
+        )
+      );
+      await writeFile(
+        join(projectDir, 'image.journey.ts'),
+        `import assert from 'node:assert/strict';
+import { journey } from '../../';
+import base64 from './image.b64';
+import dataurl from './image.url';
+import binary from './image.bin';
+assert.equal(base64, ${JSON.stringify(png)});
+assert.equal(dataurl, 'data:image/png;base64,' + base64);
+assert.deepEqual(Buffer.from(binary), Buffer.from(base64, 'base64'));
+journey('image', () => {});
+`
+      );
+    });
+
+    afterEach(async () => {
+      await rm(projectDir, { recursive: true, force: true });
+    });
+
+    it('loads binary assets from their original bytes and evaluates the config once', async () => {
+      await writeFile(
+        join(projectDir, 'synthetics.config.ts'),
+        `let calls = 0;
+export default async () => {
+  if (++calls > 1) throw new Error('Config ran more than once');
+  return { bundler: { loader: { '.b64': 'base64', '.url': 'dataurl', '.bin': 'binary' } } };
+};`
+      );
+      const cli = new CLIMock()
+        .args(['--dry-run', '.'])
+        .run({ cwd: projectDir });
+      expect(await cli.exitCode).toBe(0);
+    });
+
+    it('reports the config error before it imports journey assets', async () => {
+      await writeFile(
+        join(projectDir, 'synthetics.config.ts'),
+        `export default () => { throw new Error('Cannot read asset config'); };`
+      );
+      const cli = new CLIMock()
+        .args(['--dry-run', '.'])
+        .run({ cwd: projectDir });
+      expect(await cli.exitCode).toBe(1);
+      expect(cli.stderr()).toContain('Cannot read asset config');
+    });
+  });
 
   describe('for inline tests', () => {
     it('runs inline tests', async () => {

@@ -35,11 +35,16 @@ Synthetics does not change ownership or permissions on existing directories.
 ## Custom bundle loaders
 
 When pushing, journeys are bundled with esbuild. To import file types esbuild
-doesn't handle by default (e.g. `.svg`, `.txt`), map their extensions to
+doesn't handle by default (for example, `.svg` or `.png`), map their extensions to
 esbuild [loaders](https://esbuild.github.io/api/#loader) with `bundler.loader`
 in `synthetics.config.ts`. The loaders apply both when journeys are run locally
 and when they are bundled for `push`. Only loaders that inline the file content
 are supported: `text`, `json`, `base64`, `dataurl`, `binary` and `empty`.
+
+Use a custom extension for each file type. Built-in extensions such as `.ts`
+and `.json` keep their default loaders. Each monitor bundle includes the assets
+that its journey imports. The 1,500 kB limit per monitor includes the
+Base64-encoded ZIP bundle and the monitor settings.
 
 ```ts
 import type { SyntheticsConfig } from '@elastic/synthetics';

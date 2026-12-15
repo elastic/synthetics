@@ -103,6 +103,19 @@ describe('Push', () => {
     expect(output).toMatchSnapshot();
   });
 
+  it('rejects overrides for journey extensions before it contacts Kibana', async () => {
+    await fakeProjectSetup(
+      {
+        project: { id: 'test-project', url: server.PREFIX },
+        bundler: { loader: { '.ts': 'text' } },
+      },
+      { locations: ['test-loc'], schedule: 3 }
+    );
+    const output = await runPush();
+    expect(output).toContain('You cannot override a built-in extension');
+    expect(requests).toHaveLength(0);
+  });
+
   it('error when schedule is not present', async () => {
     await fakeProjectSetup(
       { project: { id: 'test-project' } },
@@ -399,27 +412,40 @@ heartbeat.monitors:
         await rm(testJourney, { force: true });
       });
 
-      it('push journeys with --config', async () => {
+      it('pushes journeys and evaluates --config once', async () => {
         const testJourney = join(PROJECT_DIR, 'test.journey.ts');
+        const asset = join(PROJECT_DIR, 'asset.svg');
+        await writeFile(asset, '<svg/>');
         await writeFile(
           testJourney,
-          `import {journey, monitor} from '../../../';
-        journey('journey 1', () => monitor.use({ id: 'j1' }));`
+          `import { journey, monitor } from '../../../';
+import svg from './asset.svg';
+if (svg !== '<svg/>') throw new Error('Invalid SVG asset');
+journey('journey 1', () => monitor.use({ id: 'j1' }));`
         );
-        await fakeProjectSetup(
-          { project: { id: 'bar', space: 'dummy', url: server.PREFIX } },
-          { locations: ['test-loc'], schedule: 3 },
-          'synthetics.config.test.ts'
+        const configFile = join(PROJECT_DIR, 'synthetics.config.test.ts');
+        await writeFile(
+          configFile,
+          `let calls = 0;
+export default async () => {
+  if (++calls > 1) throw new Error('Config ran more than once');
+  return {
+    project: { id: 'test-project', space: 'dummy', url: ${JSON.stringify(
+      server.PREFIX
+    )} },
+    monitor: { locations: ['test-loc'], schedule: 3 },
+    bundler: { loader: { '.svg': 'text' } },
+  };
+};`
         );
-        const output = await runPush([
-          ...DEFAULT_ARGS,
-          '--config',
-          join(PROJECT_DIR, 'synthetics.config.test.ts'),
-        ]);
+        const output = await runPush([...DEFAULT_ARGS, '--config', configFile]);
         expect(output).toContain(
-          "Pushing monitors for 'bar' project in kibana 'dummy' space"
+          "Pushing monitors for 'test-project' project in kibana 'dummy' space"
         );
-        await rm(testJourney, { force: true });
+        expect(output).toContain('✓ Pushed:');
+        await Promise.all(
+          [testJourney, asset, configFile].map(file => rm(file))
+        );
       });
     });
   });

@@ -24,8 +24,24 @@
  */
 
 import { isAbsolute, resolve, dirname } from 'path';
-import { SyntheticsConfig } from './common_types';
+import { CliArgs, SyntheticsConfig } from './common_types';
 import { isFile } from './helpers';
+
+export async function readCliConfig(
+  options: CliArgs,
+  env = process.env['NODE_ENV'] || 'development'
+): Promise<SyntheticsConfig> {
+  if (!options.config && options.inline) {
+    return {};
+  }
+  const config = await readConfig(env, options.config);
+  if (config == null) {
+    throw new Error(
+      'The synthetics config must return a configuration object.'
+    );
+  }
+  return config;
+}
 
 export async function readConfig(
   env: string,

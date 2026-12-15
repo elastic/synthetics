@@ -24,6 +24,8 @@
  */
 
 import { addHook } from 'pirates';
+import { readFileSync } from 'fs';
+import Module from 'module';
 import {
   transformSync,
   Loader,
@@ -69,14 +71,6 @@ const LOADERS: Record<string, Loader> = {
   '.cjs': 'js',
 };
 
-// User-defined loaders from `bundler.loader`, applied on top of LOADERS
-const customLoaders: Record<string, Loader> = {};
-
-const getLoader = (filename: string) => {
-  const ext = path.extname(filename);
-  return customLoaders[ext] || LOADERS[ext] || 'default';
-};
-
 export function commonOptions(): CommonOptions {
   /**
    * We are not minifying the code as we want it to be in sync with previous
@@ -98,14 +92,14 @@ export function commonOptions(): CommonOptions {
  * map file in memory to be retrived later.
  */
 export function transform(
-  code: string,
+  code: string | Uint8Array,
   filename: string,
   options: TransformOptions = {}
 ) {
   const result = transformSync(code, {
     ...commonOptions(),
     sourcefile: filename,
-    loader: getLoader(filename),
+    loader: LOADERS[path.extname(filename)] || 'default',
     /**
      * Add this only for the transformation phase, using it on
      * bundling phase would disable tree shaking and uncessary bloat
@@ -160,6 +154,17 @@ export function installTransform() {
 }
 
 const INLINE_LOADERS = ['text', 'json', 'base64', 'dataurl', 'binary', 'empty'];
+const RESERVED_EXTENSIONS = new Set([
+  ...Object.keys(LOADERS),
+  '.jsx',
+  '.tsx',
+  '.mts',
+  '.cts',
+  '.json',
+  '.node',
+  '.css',
+  '.txt',
+]);
 
 /**
  * Only loaders that inline content are supported, as the bundle is a single
@@ -167,9 +172,14 @@ const INLINE_LOADERS = ['text', 'json', 'base64', 'dataurl', 'binary', 'empty'];
  */
 export function validateLoaders(loaders: Record<string, string> = {}) {
   for (const [ext, loader] of Object.entries(loaders)) {
-    if (!ext.startsWith('.') || !INLINE_LOADERS.includes(loader)) {
+    if (RESERVED_EXTENSIONS.has(ext)) {
       throw new Error(
-        `Invalid bundler.loader entry "${ext}": "${loader}". Extensions must start with "." and loaders must be one of ${INLINE_LOADERS.join(
+        `Invalid bundler.loader entry "${ext}". You cannot override a built-in extension.`
+      );
+    }
+    if (!/^\.[^./\\]+$/.test(ext) || !INLINE_LOADERS.includes(loader)) {
+      throw new Error(
+        `Invalid bundler.loader entry "${ext}": "${loader}". Specify one file extension and one of these loaders: ${INLINE_LOADERS.join(
           ', '
         )}`
       );
@@ -183,19 +193,35 @@ export function validateLoaders(loaders: Record<string, string> = {}) {
  */
 export function installLoaders(loaders: Record<string, Loader> = {}) {
   validateLoaders(loaders);
-  Object.assign(customLoaders, loaders);
-  const exts = Object.keys(loaders).filter(ext => !(ext in LOADERS));
-  const revertPirates = exts.length
-    ? addHook(
-        (source: string, filename: string) => transform(source, filename).code,
-        { exts }
-      )
-    : () => {};
+  const { _extensions: extensions } = Module as typeof Module & {
+    _extensions: NodeJS.RequireExtensions;
+  };
+  const restore = Object.entries(loaders).map(([ext, loader]) => {
+    const previous = extensions[ext];
+    const load = (module: NodeModule, filename: string) => {
+      // The default Node.js loader reads UTF-8. Read the original bytes instead.
+      const { code } = transform(readFileSync(filename), filename, { loader });
+      (
+        module as NodeModule & {
+          _compile: (code: string, file: string) => void;
+        }
+      )._compile(code, filename);
+    };
+    extensions[ext] = load;
+    return () => {
+      if (extensions[ext] === load) {
+        if (previous) {
+          extensions[ext] = previous;
+        } else {
+          delete extensions[ext];
+        }
+      }
+    };
+  });
 
   return () => {
-    revertPirates();
-    for (const ext of Object.keys(loaders)) {
-      delete customLoaders[ext];
+    for (const revert of restore) {
+      revert();
     }
   };
 }

@@ -43,7 +43,11 @@ import {
   getMonitorManagementURL,
   THROTTLING_WARNING_MSG,
 } from '../helpers';
-import type { PushOptions, ProjectSettings } from '../common_types';
+import type {
+  PushOptions,
+  ProjectSettings,
+  SyntheticsConfig,
+} from '../common_types';
 import { findSyntheticsConfig, readConfig } from '../config';
 import {
   bulkDeleteMonitors,
@@ -225,24 +229,27 @@ export function formatDuplicateError(monitors: Set<Monitor>) {
 
 const INSTALLATION_HELP = `Run 'npx @elastic/synthetics init' to create project with default settings.`;
 
-export async function loadSettings(configPath, ignoreMissing = false) {
-  try {
-    const config = await readConfig(
-      process.env['NODE_ENV'] || 'development',
-      configPath
-    );
-    // Missing config file, fake throw to capture as missing file
-    if (Object.keys(config).length === 0) {
-      throw '';
-    }
-    return config.project || ({} as ProjectSettings);
-  } catch (e) {
+export function getProjectSettings(
+  config: SyntheticsConfig,
+  ignoreMissing = false
+): ProjectSettings {
+  if (!config || Object.keys(config).length === 0) {
     if (!ignoreMissing) {
       throw error(`Aborted (missing synthetics config file), Project not set up correctly.
 
 ${INSTALLATION_HELP}`);
     }
+    return;
   }
+  return config.project || ({} as ProjectSettings);
+}
+
+export async function loadSettings(configPath, ignoreMissing = false) {
+  const config = await readConfig(
+    process.env['NODE_ENV'] || 'development',
+    configPath
+  ).catch(() => undefined);
+  return getProjectSettings(config, ignoreMissing);
 }
 
 export async function validatePush(

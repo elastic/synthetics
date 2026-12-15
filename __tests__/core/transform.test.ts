@@ -23,31 +23,37 @@
  *
  */
 
-import { transform, installLoaders } from '../../src/core/transform';
+import Module from 'module';
+import { installLoaders } from '../../src/core/transform';
 
 describe('custom loaders', () => {
-  it('transforms custom extensions with the configured loader', () => {
+  it('restores the original extension loader', () => {
+    const { _extensions: extensions } = Module as typeof Module & {
+      _extensions: NodeJS.RequireExtensions;
+    };
+    const original = extensions['.svg'];
     const revert = installLoaders({ '.svg': 'text' });
-    try {
-      const { code } = transform('<svg>MARKER_SVG</svg>', '/tmp/logo.svg');
-      const mod = { exports: {} as any };
-      new Function('module', 'exports', code)(mod, mod.exports);
-      expect(mod.exports.default ?? mod.exports).toBe('<svg>MARKER_SVG</svg>');
-    } finally {
-      revert();
-    }
-  });
-
-  it('stops applying custom loaders once reverted', () => {
-    installLoaders({ '.svg': 'text' })();
-    expect(() => transform('<svg>MARKER_SVG</svg>', '/tmp/logo.svg')).toThrow();
+    const installed = extensions['.svg'];
+    revert();
+    expect(installed).toEqual(expect.any(Function));
+    expect(installed).not.toBe(original);
+    expect(extensions['.svg']).toBe(original);
   });
 
   it('rejects loaders that emit extra files or invalid extensions', () => {
     expect(() => installLoaders({ '.svg': 'file' })).toThrow(
       'Invalid bundler.loader entry'
     );
-    expect(() => installLoaders({ '.css': 'css' })).toThrow();
     expect(() => installLoaders({ svg: 'text' })).toThrow();
+    expect(() => installLoaders({ '.journey.ts': 'text' })).toThrow();
   });
+
+  it.each(['.ts', '.js', '.mjs', '.cjs', '.json', '.node', '.css', '.txt'])(
+    'rejects the built-in extension %s',
+    ext => {
+      expect(() => installLoaders({ [ext]: 'text' })).toThrow(
+        'You cannot override a built-in extension'
+      );
+    }
+  );
 });

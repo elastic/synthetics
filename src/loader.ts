@@ -40,7 +40,7 @@ import {
   findPkgJsonByTraversing,
 } from './helpers';
 import { installTransform, installLoaders } from './core/transform';
-import { readConfig } from './config';
+import { readCliConfig } from './config';
 
 const resolvedCwd = cwd();
 const JOURNEY_EXTENSIONS = ['.js', '.ts', '.mjs', '.cjs'];
@@ -53,30 +53,19 @@ const JOURNEY_EXTENSIONS = ['.js', '.ts', '.mjs', '.cjs'];
  */
 export async function globalSetup(options: CliArgs, args: string[]) {
   const revertTransform = installTransform();
-  const revertLoaders = installLoaders(await readBundlerLoaders(options));
-  await loadTestFiles(options, args);
-  return () => {
-    revertLoaders();
+  let revertLoaders: () => void;
+  const tearDown = () => {
+    revertLoaders?.();
     revertTransform();
   };
-}
-
-/**
- * The config file is only fully normalized after the journeys are loaded, so
- * read the custom loaders early. Errors are left for normalizeOptions to report.
- */
-async function readBundlerLoaders(options: CliArgs) {
-  if (!options.config && options.inline) {
-    return undefined;
-  }
   try {
-    const config = await readConfig(
-      process.env['NODE_ENV'] || 'development',
-      options.config
-    );
-    return config?.bundler?.loader;
-  } catch {
-    return undefined;
+    const config = await readCliConfig(options);
+    revertLoaders = installLoaders(config?.bundler?.loader);
+    await loadTestFiles(options, args);
+    return { config, tearDown };
+  } catch (error) {
+    tearDown();
+    throw error;
   }
 }
 
