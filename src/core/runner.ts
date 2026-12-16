@@ -453,7 +453,8 @@ export default class Runner implements RunnerInfo {
     /**
      * Update the global monitor configuration required for setting defaults
      */
-    this._updateMonitor({
+    const globalMonitor = new Monitor(this.#monitor?.config);
+    globalMonitor.update({
       throttling: options.throttling,
       schedule: options.schedule,
       locations: options.locations,
@@ -492,9 +493,12 @@ export default class Runner implements RunnerInfo {
 
       // TODO: Fix backwards compatibility with 1.14 and prior
       (journey.cb ?? journey.callback)({ params: options.params } as any);
-      const monitor = journey.monitor ?? journey?._getMonitor();
+      const monitor = Object.assign(
+        new Monitor(),
+        journey.monitor ?? journey?._getMonitor()
+      );
       monitor.update({
-        ...this.#monitor?.config,
+        ...globalMonitor.config,
         ...parseSpaces(monitor.config, options),
       });
       if (!monitor.isMatch(options.grepOpts?.match, options.grepOpts?.tags)) {

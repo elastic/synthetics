@@ -87,7 +87,8 @@ export type MonitorConfig = {
   fields?: Record<string, string>;
   /**
    * Heartbeat processors applied to events produced by this monitor.
-   * Processor configuration is passed through to Heartbeat unchanged.
+   * Use processors only with private locations. Do not set global processors
+   * with default public `locations`.
    */
   processors?: Array<Record<string, unknown>>;
   schedule?: typeof ALLOWED_SCHEDULES[number];
@@ -129,6 +130,47 @@ type MonitorFilter = {
   tags?: string[];
 };
 
+const MAX_PROCESSORS = 1000;
+const INVALID_PROCESSORS =
+  'Invalid processors: expected an array of plain JSON objects.';
+
+export function mergeProcessors(
+  globalProcessors: unknown,
+  localProcessors: unknown
+) {
+  const processors: Array<Record<string, unknown>> = [];
+  for (const value of [globalProcessors, localProcessors]) {
+    if (value === undefined) {
+      continue;
+    }
+    if (!Array.isArray(value)) {
+      throw new Error(INVALID_PROCESSORS);
+    }
+    if (processors.length + value.length > MAX_PROCESSORS) {
+      throw new Error(
+        `Invalid processors: at most ${MAX_PROCESSORS} entries are allowed per monitor.`
+      );
+    }
+    for (const processor of value) {
+      if (processor === null || typeof processor !== 'object') {
+        throw new Error(INVALID_PROCESSORS);
+      }
+      const prototype = Object.getPrototypeOf(processor);
+      if (prototype !== Object.prototype && prototype !== null) {
+        throw new Error(INVALID_PROCESSORS);
+      }
+      processors.push(processor);
+    }
+  }
+  if (processors.length) {
+    try {
+      return JSON.parse(JSON.stringify(processors)) as typeof processors;
+    } catch {
+      throw new Error(INVALID_PROCESSORS);
+    }
+  }
+}
+
 export class Monitor {
   content?: string;
   source?: Location;
@@ -139,14 +181,10 @@ export class Monitor {
    * merging the values coming from CLI and Synthetics config file
    */
   update(globalOpts: MonitorConfig = {}) {
-    const hasProcessors =
-      globalOpts.processors !== undefined ||
-      this.config.processors !== undefined;
-    const processors = [
-      ...(globalOpts.processors ?? []),
-      ...(this.config.processors ?? []),
-    ];
-    this.config = merge(globalOpts, this.config, {
+    const { processors: globalProcessors, ...defaults } = globalOpts;
+    const { processors: localProcessors, ...config } = this.config;
+    const processors = mergeProcessors(globalProcessors, localProcessors);
+    this.config = merge(defaults, config, {
       arrayMerge(target, source) {
         if (source && source.length > 0) {
           return [...new Set(source)];
@@ -156,7 +194,7 @@ export class Monitor {
     });
     // Processor order is meaningful, and duplicate processors may be intentional.
     // Keep global processors first, followed by monitor-specific processors.
-    if (hasProcessors) {
+    if (processors) {
       this.config.processors = processors;
     }
   }
@@ -223,6 +261,7 @@ export class Monitor {
   }
 
   validate() {
+    this.validateProcessorLocations();
     const schedule = this.config.schedule;
     if (ALLOWED_SCHEDULES.includes(schedule)) {
       return;
@@ -238,5 +277,13 @@ export class Monitor {
       outer += indent(inner);
     }
     throw red(outer);
+  }
+
+  validateProcessorLocations() {
+    if (this.config.processors?.length && this.config.locations?.length) {
+      throw new Error(
+        'Custom processors can only be used with private locations.'
+      );
+    }
   }
 }

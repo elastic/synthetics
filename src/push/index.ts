@@ -87,6 +87,12 @@ export async function push(monitors: Monitor[], options: PushOptions) {
     );
   }
 
+  if (!options.dryRun && monitors.some(m => m.config.processors?.length)) {
+    warn(
+      `Kibana ${options.kibanaVersion} may ignore custom processors. Verify that the target Kibana version supports processors for project monitors.`
+    );
+  }
+
   progress(
     `Pushing monitors for '${options.id}' project in kibana '${options.space}' space`
   );

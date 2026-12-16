@@ -39,6 +39,7 @@ import {
 import { Server } from '../utils/server';
 import { createTestMonitor } from '../utils/test-config';
 import { PushOptions } from '../../src/common_types';
+import { Monitor, MonitorConfig } from '../../src/dsl/monitor';
 
 describe('Monitors', () => {
   let server: Server;
@@ -50,6 +51,49 @@ describe('Monitors', () => {
     await server.close();
     jest.resetAllMocks();
     process.env.NO_COLOR = '';
+  });
+
+  it.each([
+    42,
+    'add_fields',
+    null,
+    { add_fields: {} },
+    [null],
+    [[]],
+    [new Date(0)],
+  ])('rejects malformed processors in either scope (%p)', value => {
+    const processors = value as unknown as MonitorConfig['processors'];
+    const message =
+      'Invalid processors: expected an array of plain JSON objects.';
+    expect(() => new Monitor().update({ processors })).toThrow(message);
+    expect(() => new Monitor({ processors }).update()).toThrow(message);
+  });
+
+  it('limits the number of combined processors', () => {
+    const processors = Array.from({ length: 1000 }, () => ({ drop_event: {} }));
+    const monitor = new Monitor({ processors: [{ add_fields: {} }] });
+    expect(() => monitor.update({ processors })).toThrow(
+      'at most 1000 entries'
+    );
+    expect(() => new Monitor().update({ processors })).not.toThrow();
+  });
+
+  it('omits empty processors and preserves the monitor hash', () => {
+    const defaults = { schedule: 3 as const, locations: ['us_east' as const] };
+    const monitor = new Monitor({ processors: [] });
+    monitor.update({ ...defaults, processors: [] });
+    const baseline = new Monitor();
+    baseline.update(defaults);
+    expect(monitor.config).not.toHaveProperty('processors');
+    expect(monitor.hash()).toBe(baseline.hash());
+  });
+
+  it('rejects processors with public locations', () => {
+    const monitor = new Monitor({ schedule: 3, locations: ['us_east'] });
+    monitor.update({ processors: [{ add_fields: {} }] });
+    expect(() => monitor.validate()).toThrow(
+      'only be used with private locations'
+    );
   });
 
   it('diff monitors', () => {
