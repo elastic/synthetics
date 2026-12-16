@@ -49,8 +49,9 @@ import { totp, TOTPCmdOptions } from './core/mfa';
 import { setGlobalProxy } from './helpers';
 
 // `push`, `init`, and `locations` pull in heavy, command-specific deps
-// (archiver, yaml, semver, enquirer, unzip-stream). Import them lazily inside
-// each action so `run` — the hot path, incl. Heartbeat — never loads them.
+// (fflate, yaml, semver, enquirer, unzip-stream, undici). Import them lazily
+// inside each action so `run` — the hot path, incl. Heartbeat — never loads
+// them.
 
 /* eslint-disable-next-line @typescript-eslint/no-var-requires */
 const { name, version } = require('../package.json');

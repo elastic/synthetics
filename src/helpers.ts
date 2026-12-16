@@ -454,7 +454,7 @@ export function tagsMatch(tags: Array<string> | undefined, pattern) {
   return candidates.some(tag => !omit.has(tag));
 }
 
-// undici (~22MB RSS) is only needed to configure the proxy dispatcher, which
+// undici is only needed to configure the proxy dispatcher, which
 // only `push`/`locations` do. Import it lazily so `run` never loads it.
 export async function setGlobalProxy(
   opts: ProxySettings,

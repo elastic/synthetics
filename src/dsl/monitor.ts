@@ -226,7 +226,7 @@ export class Monitor {
 }
 
 // Lives here (not push/monitor) so the runner can resolve monitor spaces
-// without dragging the push subsystem's heavy deps (archiver, yaml) into
+// without dragging the push subsystem's heavy deps (fflate, yaml) into
 // every `run`.
 export const parseSpaces = (config: MonitorConfig, options: PushOptions) => {
   const baseSpaces = [...(config.spaces ?? []), ...(options.spaces ?? [])];
