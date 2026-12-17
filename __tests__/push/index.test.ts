@@ -341,6 +341,29 @@ heartbeat.monitors:
     });
   });
 
+  it('reports the browser monitor source when processors use a public location', async () => {
+    await fakeProjectSetup(
+      { project: { id: 'test-project', space: 'dummy', url: server.PREFIX } },
+      { locations: ['test-loc'], schedule: 3, processors: [{ drop_event: {} }] }
+    );
+    const testJourney = join(PROJECT_DIR, 'public-processors.journey.ts');
+    await writeFile(
+      testJourney,
+      `import {journey, monitor} from '../../../';
+journey('public processors', () => monitor.use({ id: 'public-processors' }));`
+    );
+
+    const output = await runPush();
+    await rm(testJourney);
+    expect(output).toContain(
+      'Custom processors can only be used with private locations.'
+    );
+    expect(output).toMatch(
+      /\* public-processors - .*public-processors\.journey\.ts:\d+:\d+/
+    );
+    expect(output).not.toContain('Error: Custom processors');
+  });
+
   it('forwards Heartbeat processors for browser and lightweight monitors on push', async () => {
     const globalProcessor = {
       add_fields: {

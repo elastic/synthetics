@@ -69,6 +69,38 @@ describe('Monitors', () => {
     expect(() => new Monitor({ processors }).update()).toThrow(message);
   });
 
+  it.each([/error/i, NaN, Infinity, new Date(0), undefined])(
+    'rejects a non-JSON value nested in a processor (%p)',
+    value => {
+      const processors = [{ drop_event: { when: [{ message: value }] } }];
+      const monitor = new Monitor();
+      expect(() => monitor.update({ processors })).toThrow(
+        'Invalid processors: expected an array of plain JSON objects.'
+      );
+    }
+  );
+
+  it('rejects a circular reference nested in a processor', () => {
+    const when: Record<string, unknown> = {};
+    when.not = when;
+    const monitor = new Monitor({ processors: [{ drop_event: { when } }] });
+    expect(() => monitor.update()).toThrow(
+      'Invalid processors: expected an array of plain JSON objects.'
+    );
+  });
+
+  it('copies valid nested processor values and permits shared input objects', () => {
+    const fields = { values: [null, true, 'test', 3] };
+    const processors = [{ add_fields: fields }, { add_fields: fields }];
+    const monitor = new Monitor({ processors });
+    monitor.update();
+    expect(monitor.config.processors).toEqual(processors);
+    expect(monitor.config.processors[0].add_fields).not.toBe(fields);
+    expect(monitor.config.processors[0].add_fields).not.toBe(
+      monitor.config.processors[1].add_fields
+    );
+  });
+
   it('limits the number of combined processors', () => {
     const processors = Array.from({ length: 1000 }, () => ({ drop_event: {} }));
     const monitor = new Monitor({ processors: [{ add_fields: {} }] });

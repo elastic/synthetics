@@ -87,6 +87,7 @@ export async function push(monitors: Monitor[], options: PushOptions) {
     );
   }
 
+  // TODO: Check the target version after Kibana #309498 ships and the minimum version is known.
   if (!options.dryRun && monitors.some(m => m.config.processors?.length)) {
     warn(
       `Kibana ${options.kibanaVersion} may ignore custom processors. Verify that the target Kibana version supports processors for project monitors.`

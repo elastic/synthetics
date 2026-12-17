@@ -134,11 +134,51 @@ const MAX_PROCESSORS = 1000;
 const INVALID_PROCESSORS =
   'Invalid processors: expected an array of plain JSON objects.';
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  if (value === null || typeof value !== 'object') {
+    return false;
+  }
+  const prototype = Object.getPrototypeOf(value);
+  return prototype === Object.prototype || prototype === null;
+}
+
+function cloneProcessorValue(value: unknown, ancestors: Set<object>): unknown {
+  if (
+    value === null ||
+    typeof value === 'string' ||
+    typeof value === 'boolean' ||
+    (typeof value === 'number' && Number.isFinite(value))
+  ) {
+    return value;
+  }
+
+  if (
+    (!Array.isArray(value) && !isPlainObject(value)) ||
+    ancestors.has(value)
+  ) {
+    throw new Error(INVALID_PROCESSORS);
+  }
+  ancestors.add(value);
+  const copy = Array.isArray(value)
+    ? Array.from({ length: value.length }, (_, index) =>
+        cloneProcessorValue(value[index], ancestors)
+      )
+    : Object.fromEntries(
+        Object.entries(value).map(([key, child]) => [
+          key,
+          cloneProcessorValue(child, ancestors),
+        ])
+      );
+  ancestors.delete(value);
+  return copy;
+}
+
 export function mergeProcessors(
   globalProcessors: unknown,
   localProcessors: unknown
 ) {
   const processors: Array<Record<string, unknown>> = [];
+  const ancestors = new Set<object>();
   for (const value of [globalProcessors, localProcessors]) {
     if (value === undefined) {
       continue;
@@ -152,22 +192,16 @@ export function mergeProcessors(
       );
     }
     for (const processor of value) {
-      if (processor === null || typeof processor !== 'object') {
+      if (!isPlainObject(processor)) {
         throw new Error(INVALID_PROCESSORS);
       }
-      const prototype = Object.getPrototypeOf(processor);
-      if (prototype !== Object.prototype && prototype !== null) {
-        throw new Error(INVALID_PROCESSORS);
-      }
-      processors.push(processor);
+      processors.push(
+        cloneProcessorValue(processor, ancestors) as Record<string, unknown>
+      );
     }
   }
   if (processors.length) {
-    try {
-      return JSON.parse(JSON.stringify(processors)) as typeof processors;
-    } catch {
-      throw new Error(INVALID_PROCESSORS);
-    }
+    return processors;
   }
 }
 
@@ -266,24 +300,27 @@ export class Monitor {
     if (ALLOWED_SCHEDULES.includes(schedule)) {
       return;
     }
-    const { config, source } = this;
-    let outer = bold(
+    throw this.formatValidationError(
       `Invalid schedule: ${schedule}, allowed values are ${ALLOWED_SCHEDULES.join(
         ','
-      )}\n`
+      )}`
     );
-    if (source) {
-      const inner = `* ${config.id} - ${source.file}:${source.line}:${source.column}\n`;
-      outer += indent(inner);
-    }
-    throw red(outer);
   }
 
   validateProcessorLocations() {
     if (this.config.processors?.length && this.config.locations?.length) {
-      throw new Error(
+      throw this.formatValidationError(
         'Custom processors can only be used with private locations.'
       );
     }
+  }
+
+  private formatValidationError(message: string) {
+    const { config, source } = this;
+    if (!source) {
+      return message;
+    }
+    const location = `* ${config.id} - ${source.file}:${source.line}:${source.column}\n`;
+    return red(bold(`${message}\n`) + indent(location));
   }
 }
