@@ -34,6 +34,7 @@ import { LocationsMap } from '../locations/public-locations';
 import {
   AlertConfig,
   ALLOWED_SCHEDULES,
+  mergeProcessors,
   Monitor,
   MonitorConfig,
 } from '../dsl/monitor';
@@ -451,14 +452,19 @@ export function buildMonitorFromYaml(
     (config['maintenance_windows'] || config.maintenanceWindows) ??
     options.maintenanceWindows;
   const alertConfig = parseAlertConfig(config, options.alert);
+  const fields = parseFields(config, options.fields);
+  const { processors: localProcessors, ...normalizedConfig } =
+    normalizeConfig(config);
+  const processors = mergeProcessors(options.processors, localProcessors);
 
   const mon = new Monitor({
     namespace: config.namespace ?? options.namespace,
     enabled: config.enabled ?? options.enabled,
     locations: options.locations,
     tags: options.tags,
-    fields: parseFields(config, options.fields),
-    ...normalizeConfig(config),
+    fields,
+    ...normalizedConfig,
+    ...(processors && { processors }),
     ...parseSpaces(config, options),
     retestOnFailure,
     privateLocations,
@@ -467,6 +473,7 @@ export function buildMonitorFromYaml(
     alert: alertConfig,
     maintenanceWindows,
   });
+  mon.validateProcessorLocations();
 
   /**
    * Params support is only available for lightweight monitors

@@ -39,6 +39,7 @@ import {
 import { Server } from '../utils/server';
 import { createTestMonitor } from '../utils/test-config';
 import { PushOptions } from '../../src/common_types';
+import { Monitor, MonitorConfig } from '../../src/dsl/monitor';
 
 describe('Monitors', () => {
   let server: Server;
@@ -50,6 +51,81 @@ describe('Monitors', () => {
     await server.close();
     jest.resetAllMocks();
     process.env.NO_COLOR = '';
+  });
+
+  it.each([
+    42,
+    'add_fields',
+    null,
+    { add_fields: {} },
+    [null],
+    [[]],
+    [new Date(0)],
+  ])('rejects malformed processors in either scope (%p)', value => {
+    const processors = value as unknown as MonitorConfig['processors'];
+    const message =
+      'Invalid processors: expected an array of plain JSON objects.';
+    expect(() => new Monitor().update({ processors })).toThrow(message);
+    expect(() => new Monitor({ processors }).update()).toThrow(message);
+  });
+
+  it.each([/error/i, NaN, Infinity, new Date(0), undefined])(
+    'rejects a non-JSON value nested in a processor (%p)',
+    value => {
+      const processors = [{ drop_event: { when: [{ message: value }] } }];
+      const monitor = new Monitor();
+      expect(() => monitor.update({ processors })).toThrow(
+        'Invalid processors: expected an array of plain JSON objects.'
+      );
+    }
+  );
+
+  it('rejects a circular reference nested in a processor', () => {
+    const when: Record<string, unknown> = {};
+    when.not = when;
+    const monitor = new Monitor({ processors: [{ drop_event: { when } }] });
+    expect(() => monitor.update()).toThrow(
+      'Invalid processors: expected an array of plain JSON objects.'
+    );
+  });
+
+  it('copies valid nested processor values and permits shared input objects', () => {
+    const fields = { values: [null, true, 'test', 3] };
+    const processors = [{ add_fields: fields }, { add_fields: fields }];
+    const monitor = new Monitor({ processors });
+    monitor.update();
+    expect(monitor.config.processors).toEqual(processors);
+    expect(monitor.config.processors[0].add_fields).not.toBe(fields);
+    expect(monitor.config.processors[0].add_fields).not.toBe(
+      monitor.config.processors[1].add_fields
+    );
+  });
+
+  it('limits the number of combined processors', () => {
+    const processors = Array.from({ length: 1000 }, () => ({ drop_event: {} }));
+    const monitor = new Monitor({ processors: [{ add_fields: {} }] });
+    expect(() => monitor.update({ processors })).toThrow(
+      'at most 1000 entries'
+    );
+    expect(() => new Monitor().update({ processors })).not.toThrow();
+  });
+
+  it('omits empty processors and preserves the monitor hash', () => {
+    const defaults = { schedule: 3 as const, locations: ['us_east' as const] };
+    const monitor = new Monitor({ processors: [] });
+    monitor.update({ ...defaults, processors: [] });
+    const baseline = new Monitor();
+    baseline.update(defaults);
+    expect(monitor.config).not.toHaveProperty('processors');
+    expect(monitor.hash()).toBe(baseline.hash());
+  });
+
+  it('rejects processors with public locations', () => {
+    const monitor = new Monitor({ schedule: 3, locations: ['us_east'] });
+    monitor.update({ processors: [{ add_fields: {} }] });
+    expect(() => monitor.validate()).toThrow(
+      'only be used with private locations'
+    );
   });
 
   it('diff monitors', () => {

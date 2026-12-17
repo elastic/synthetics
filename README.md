@@ -99,6 +99,23 @@ and (for HTTPS) the peer certificate's issuer / subject / `validFrom` /
 `validTo` / protocol — is captured and emitted in the same `journey/network_info`
 events used by browser journeys.
 
+## Heartbeat processors
+
+Use `processors` to configure Heartbeat processors for project monitors on
+private locations. Set project defaults in `monitor.processors` in
+`synthetics.config.ts`. For browser monitors, add processors with `monitor.use()`.
+For lightweight monitors, add `processors` to the monitor in the YAML file.
+
+Synthetics applies project processors first, followed by file-level and
+journey-level processors for browser monitors or monitor-level processors for
+lightweight monitors. It keeps duplicate entries in order. Each monitor can
+have up to 1000 processor objects. If a monitor inherits global processors,
+make sure it uses private locations only.
+
+The target Kibana version must support processors for project monitors.
+An older Kibana version can accept a push and ignore `processors`.
+See [Kibana PR #309498](https://github.com/elastic/kibana/pull/309498) for server support.
+
 ## Documentation
 
 - [Introduction](https://www.elastic.co/guide/en/observability/current/monitor-uptime-synthetics.html#monitoring-synthetics)
