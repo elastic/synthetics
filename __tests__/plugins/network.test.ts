@@ -196,6 +196,77 @@ describe('network', () => {
     expect(netinfo[1].timings.total).toBeGreaterThan(delayTime);
   });
 
+  it.each([
+    {
+      name: 'captures a Chromium error code before a response arrives',
+      expectedCode: 'ERR_NAME_NOT_RESOLVED',
+    },
+    {
+      name: 'omits the code when Playwright reports other failure text',
+      failureText: 'inspector',
+    },
+  ])('$name', async ({ expectedCode, failureText }) => {
+    const driver = await Gatherer.setupDriver({ wsEndpoint });
+    const network = new NetworkManager(driver);
+    const url = `${server.PREFIX}/dns-error`;
+
+    try {
+      if (failureText) {
+        driver.context.once('requestfailed', request => {
+          jest
+            .spyOn(request, 'failure')
+            .mockReturnValue({ errorText: failureText });
+        });
+      }
+
+      await network.start();
+      await driver.page.route(url, route => route.abort('namenotresolved'));
+      await expect(driver.page.goto(url)).rejects.toThrow(
+        'net::ERR_NAME_NOT_RESOLVED'
+      );
+
+      const netinfo = await network.stop();
+      const entry = netinfo.find(entry => entry.url === url);
+      expect(entry?.response.status).toBe(-1);
+      expect(entry?.errorCode).toBe(expectedCode);
+    } finally {
+      await Gatherer.stop();
+    }
+  });
+
+  it('keeps the HTTP status when the response body fails', async () => {
+    const driver = await Gatherer.setupDriver({ wsEndpoint });
+    const network = new NetworkManager(driver);
+    const url = `${server.PREFIX}/incomplete-response`;
+    server.route('/incomplete-response', (_, res) => {
+      res.writeHead(200, {
+        'content-type': 'text/plain',
+        'content-length': '100',
+        connection: 'close',
+      });
+      res.end('partial');
+    });
+
+    try {
+      await network.start();
+      await Promise.all([
+        driver.context.waitForEvent(
+          'requestfailed',
+          request => request.url() === url
+        ),
+        driver.page.goto(url, { waitUntil: 'commit' }),
+      ]);
+
+      const netinfo = await network.stop();
+      expect(netinfo.find(entry => entry.url === url)).toMatchObject({
+        errorCode: 'ERR_CONTENT_LENGTH_MISMATCH',
+        response: { status: 200 },
+      });
+    } finally {
+      await Gatherer.stop();
+    }
+  });
+
   it('timings for chunked response', async () => {
     const driver = await Gatherer.setupDriver({ wsEndpoint });
     await driver.client.send('Network.setCacheDisabled', {
