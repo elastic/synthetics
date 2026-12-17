@@ -230,6 +230,14 @@ export class NetworkManager {
     const networkEntry = this._findNetworkEntry(request);
     if (!networkEntry) return;
 
+    const failureText = request.failure()?.errorText;
+    const errorCode = failureText?.match(
+      /^(?:net::)?(ERR_[A-Z0-9_]+)(?:\s|$)/
+    )?.[1];
+    if (errorCode) {
+      networkEntry.errorCode = errorCode;
+    }
+
     networkEntry.loadEndTime = epochTimeInSeconds();
     // responseEnd is fired after the last byte of the response is received.
     const timing = request.timing();
