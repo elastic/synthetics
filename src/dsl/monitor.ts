@@ -45,6 +45,23 @@ export const ALLOWED_SCHEDULES = [
   1, 2, 3, 5, 10, 15, 20, 30, 60, 120, 240,
 ] as const;
 
+/** Runs the monitor at fixed times. Supported on private locations only. */
+export type CronSchedule = {
+  /** 5-field cron expression, for example `30 9 * * 1-5` */
+  cron: string;
+  /** IANA time zone of the expression, defaults to `UTC` */
+  timezone?: string;
+};
+
+/** Kibana validates the expression and the time zone. */
+export function isCronSchedule(schedule: unknown): schedule is CronSchedule {
+  return typeof (schedule as CronSchedule)?.cron === 'string';
+}
+
+export function isValidSchedule(schedule: MonitorConfig['schedule']) {
+  return isCronSchedule(schedule) || ALLOWED_SCHEDULES.includes(schedule);
+}
+
 export interface AlertConfig {
   status?: {
     enabled: boolean;
@@ -85,7 +102,7 @@ export type MonitorConfig = {
   type?: string;
   tags?: string[];
   fields?: Record<string, string>;
-  schedule?: typeof ALLOWED_SCHEDULES[number];
+  schedule?: typeof ALLOWED_SCHEDULES[number] | CronSchedule;
   enabled?: boolean;
   locations?: SyntheticsLocationsType[];
   privateLocations?: string[];
@@ -134,6 +151,7 @@ export class Monitor {
    * merging the values coming from CLI and Synthetics config file
    */
   update(globalOpts: MonitorConfig = {}) {
+    const { schedule } = this.config;
     this.config = merge(globalOpts, this.config, {
       arrayMerge(target, source) {
         if (source && source.length > 0) {
@@ -142,6 +160,10 @@ export class Monitor {
         return target;
       },
     });
+    // Without this, a cron monitor would inherit the time zone of a default cron schedule
+    if (isCronSchedule(schedule)) {
+      this.config.schedule = schedule;
+    }
   }
 
   get type() {
@@ -207,14 +229,16 @@ export class Monitor {
 
   validate() {
     const schedule = this.config.schedule;
-    if (ALLOWED_SCHEDULES.includes(schedule)) {
+    if (isValidSchedule(schedule)) {
       return;
     }
     const { config, source } = this;
     let outer = bold(
-      `Invalid schedule: ${schedule}, allowed values are ${ALLOWED_SCHEDULES.join(
+      `Invalid schedule: ${JSON.stringify(
+        schedule
+      )}, allowed values are ${ALLOWED_SCHEDULES.join(
         ','
-      )}\n`
+      )} or a cron schedule { cron, timezone }\n`
     );
     if (source) {
       const inner = `* ${config.id} - ${source.file}:${source.line}:${source.column}\n`;

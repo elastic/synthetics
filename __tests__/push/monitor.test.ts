@@ -37,6 +37,7 @@ import {
   parseSpaces,
 } from '../../src/push/monitor';
 import { Server } from '../utils/server';
+import { Monitor } from '../../src/dsl/monitor';
 import { createTestMonitor } from '../utils/test-config';
 import { PushOptions } from '../../src/common_types';
 
@@ -154,6 +155,23 @@ describe('Monitors', () => {
     });
   });
 
+  it('replaces a default cron schedule as a whole', () => {
+    const defaults = {
+      schedule: { cron: '0 9 * * *', timezone: 'Asia/Kolkata' },
+    };
+    const cronMonitor = new Monitor({ schedule: { cron: '*/5 * * * *' } });
+    cronMonitor.update(defaults);
+    expect(cronMonitor.config.schedule).toEqual({ cron: '*/5 * * * *' });
+
+    const intervalMonitor = new Monitor({ schedule: 5 });
+    intervalMonitor.update(defaults);
+    expect(intervalMonitor.config.schedule).toBe(5);
+
+    const defaultMonitor = new Monitor({});
+    defaultMonitor.update(defaults);
+    expect(defaultMonitor.config.schedule).toEqual(defaults.schedule);
+  });
+
   it('parse @every schedule format', async () => {
     expect(() => parseSchedule('* * * *')).toThrowError(
       `Monitor schedule format(* * * *) not supported: use '@every' syntax instead`
@@ -221,6 +239,46 @@ heartbeat.monitors:
         createLightweightMonitors(PROJECT_DIR, opts)
       ).rejects.toContain(
         `Aborted: Monitor schedule format(* * * *) not supported: use '@every' syntax instead`
+      );
+    });
+
+    it('supports cron schedules', async () => {
+      await writeHBFile(`
+heartbeat.monitors:
+- type: http
+  schedule:
+    cron: "30 9 * * 1-5"
+    timezone: Asia/Kolkata
+  id: "cron"
+  name: "cron"
+- type: http
+  id: "default"
+  name: "default"
+      `);
+      const [cron, fallback] = await createLightweightMonitors(PROJECT_DIR, {
+        ...opts,
+        schedule: { cron: '0 * * * *' },
+      });
+      expect(cron.config.schedule).toEqual({
+        cron: '30 9 * * 1-5',
+        timezone: 'Asia/Kolkata',
+      });
+      expect(fallback.config.schedule).toEqual({ cron: '0 * * * *' });
+    });
+
+    it('abort on a schedule object without a cron expression', async () => {
+      await writeHBFile(`
+heartbeat.monitors:
+- type: http
+  schedule:
+    timezone: Asia/Kolkata
+  id: "foo"
+  name: "foo"
+      `);
+      await expect(
+        createLightweightMonitors(PROJECT_DIR, opts)
+      ).rejects.toContain(
+        `Aborted: Monitor schedule format({"timezone":"Asia/Kolkata"}) not supported`
       );
     });
 
