@@ -34,6 +34,7 @@ import { LocationsMap } from '../locations/public-locations';
 import {
   AlertConfig,
   ALLOWED_SCHEDULES,
+  isCronSchedule,
   Monitor,
   MonitorConfig,
 } from '../dsl/monitor';
@@ -440,7 +441,9 @@ export function buildMonitorFromYaml(
   }
   normalizeHttpAuthPayload(config);
   assertValidHttpAuth(config);
-  const schedule = config.schedule && parseSchedule(String(config.schedule));
+  const schedule = isCronSchedule(config.schedule)
+    ? config.schedule
+    : config.schedule && parseSchedule(config.schedule);
   const privateLocations =
     config['private_locations'] ||
     config.privateLocations ||
@@ -462,8 +465,7 @@ export function buildMonitorFromYaml(
     ...parseSpaces(config, options),
     retestOnFailure,
     privateLocations,
-    schedule:
-      (schedule as typeof ALLOWED_SCHEDULES[number]) || options.schedule,
+    schedule: (schedule as MonitorConfig['schedule']) || options.schedule,
     alert: alertConfig,
     maintenanceWindows,
   });
@@ -578,10 +580,12 @@ export function getAlertKeyValue(
   return alertConfig?.[key];
 }
 
-export function parseSchedule(schedule: string) {
+export function parseSchedule(value: unknown) {
   const EVERY_SYNTAX = '@every';
-  if (!(schedule + '').startsWith(EVERY_SYNTAX)) {
-    throw `Monitor schedule format(${schedule}) not supported: use '@every' syntax instead`;
+  const schedule =
+    typeof value === 'object' ? JSON.stringify(value) : `${value}`;
+  if (!schedule.startsWith(EVERY_SYNTAX)) {
+    throw `Monitor schedule format(${schedule}) not supported: use '@every' syntax instead, or an object with 'cron' and 'timezone' for a cron schedule`;
   }
 
   const duration = schedule.substring(EVERY_SYNTAX.length + 1);

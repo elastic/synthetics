@@ -26,6 +26,7 @@
 import {
   getSizedBatches,
   isAPIMonitorSupported,
+  isCronScheduleSupported,
   normalizeMonitorName,
 } from '../../src/push/utils';
 
@@ -50,6 +51,13 @@ describe('Push Utils', () => {
     expect(normalizeMonitorName('/x/y/z')).toBe('_x_y_z');
     expect(normalizeMonitorName('x.y.z')).toBe('x_y_z');
     expect(normalizeMonitorName('foo:bar:blah')).toBe('foo_bar_blah');
+  });
+
+  it('checks cron schedule support', () => {
+    expect(isCronScheduleSupported('9.7.0')).toBe(true);
+    expect(isCronScheduleSupported('9.7.0-SNAPSHOT')).toBe(true);
+    expect(isCronScheduleSupported('10.0.0')).toBe(true);
+    expect(isCronScheduleSupported('9.6.3')).toBe(false);
   });
 
   describe('getSizedChunks', () => {
