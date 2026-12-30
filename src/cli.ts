@@ -47,6 +47,7 @@ import { error, write } from './helpers';
 import { installTransform } from './core/transform';
 import { totp, TOTPCmdOptions } from './core/mfa';
 import { setGlobalProxy } from './helpers';
+import { serveHeartbeatPool } from './heartbeat';
 
 // `push`, `init`, and `locations` pull in heavy, command-specific deps
 // (fflate, yaml, semver, enquirer, unzip-stream, undici). Import them lazily
@@ -175,6 +176,13 @@ program
     } finally {
       tearDown();
     }
+  });
+
+program
+  .command('heartbeat')
+  .description('run the internal persistent Heartbeat API-journey protocol')
+  .action(async () => {
+    await serveHeartbeatPool();
   });
 
 // Push command
