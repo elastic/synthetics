@@ -297,6 +297,7 @@ export type PushOptions = Partial<ProjectSettings> &
     yes?: boolean;
     tags?: Array<string>;
     fields?: MonitorConfig['fields'];
+    processors?: MonitorConfig['processors'];
     alert?: AlertConfig;
     retestOnFailure?: MonitorConfig['retestOnFailure'];
     enabled?: boolean;

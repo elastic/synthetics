@@ -341,6 +341,97 @@ heartbeat.monitors:
     });
   });
 
+  it('reports the browser monitor source when processors use a public location', async () => {
+    await fakeProjectSetup(
+      { project: { id: 'test-project', space: 'dummy', url: server.PREFIX } },
+      { locations: ['test-loc'], schedule: 3, processors: [{ drop_event: {} }] }
+    );
+    const testJourney = join(PROJECT_DIR, 'public-processors.journey.ts');
+    await writeFile(
+      testJourney,
+      `import {journey, monitor} from '../../../';
+journey('public processors', () => monitor.use({ id: 'public-processors' }));`
+    );
+
+    const output = await runPush();
+    await rm(testJourney);
+    expect(output).toContain(
+      'Custom processors can only be used with private locations.'
+    );
+    expect(output).toMatch(
+      /\* public-processors - .*public-processors\.journey\.ts:\d+:\d+/
+    );
+    expect(output).not.toContain('Error: Custom processors');
+  });
+
+  it('forwards Heartbeat processors for browser and lightweight monitors on push', async () => {
+    const globalProcessor = {
+      add_fields: {
+        target: 'synthetics.custom',
+        fields: { environment: 'test' },
+      },
+    };
+    const monitorProcessor = {
+      decode_json_fields: {
+        fields: ['http.response.body.content'],
+        target: 'response',
+        max_depth: 1,
+      },
+    };
+    await fakeProjectSetup(
+      {
+        project: { id: 'test-project', space: 'dummy', url: server.PREFIX },
+      },
+      {
+        privateLocations: ['test-loc'],
+        schedule: 3,
+        processors: [globalProcessor],
+      }
+    );
+    const testJourney = join(PROJECT_DIR, 'processors.journey.ts');
+    const testLightweight = join(PROJECT_DIR, 'processors.yml');
+    await writeFile(
+      testJourney,
+      `import {journey, monitor} from '../../../';
+    journey('processors', () => monitor.use({
+      tags: ['processor-contract'],
+      processors: [${JSON.stringify(monitorProcessor)}],
+    }));`
+    );
+    await writeFile(
+      testLightweight,
+      `heartbeat.monitors:
+- type: http
+  id: processors-http
+  name: processors-http
+  urls: https://example.test
+  tags: [processor-contract]
+  processors: [${JSON.stringify(monitorProcessor)}]
+`
+    );
+
+    const output = await runPush([
+      ...DEFAULT_ARGS,
+      '--tags',
+      'processor-contract',
+    ]);
+    await Promise.all([rm(testJourney), rm(testLightweight)]);
+    expect(output).toContain('✓ Pushed:');
+    expect(output).toContain('Kibana 8.6.0 may ignore custom processors.');
+
+    const monitors = requests
+      .filter(r => r.req?.url?.includes('_bulk_update'))
+      .flatMap(r => r.body?.monitors);
+    expect(monitors.map(m => m.type).sort()).toEqual(['browser', 'http']);
+    for (const monitor of monitors) {
+      expect(monitor).toMatchObject({
+        locations: [],
+        privateLocations: ['test-loc'],
+        processors: [globalProcessor, monitorProcessor],
+      });
+    }
+  });
+
   ['8.5.0', '8.6.0'].forEach(version => {
     describe('API: ' + version, () => {
       let server: Server;

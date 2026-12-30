@@ -844,6 +844,36 @@ describe('runner', () => {
       });
     });
 
+    it('combines processors in order on each build and gives each monitor its own copy', () => {
+      const global = { add_fields: { fields: { environment: 'test' } } };
+      const file = { drop_fields: { fields: ['agent'] } };
+      runner._updateMonitor({ processors: [file] });
+      const j1 = new Journey({ name: 'j1' }, noop);
+      j1._updateMonitor({ processors: [file] });
+      runner._addJourney(j1);
+      runner._addJourney(new Journey({ name: 'j2' }, noop));
+      const pushOptions = {
+        ...options,
+        schedule: 3 as const,
+        privateLocations: ['office'],
+        processors: [global],
+      };
+
+      const [first, second] = runner._buildMonitors(pushOptions);
+      expect(first.config.processors).toEqual([global, file, file]);
+      expect(second.config.processors).toEqual([global, file]);
+      expect(first.config.processors[0].add_fields).not.toBe(global.add_fields);
+      expect(first.config.processors[0].add_fields).not.toBe(
+        second.config.processors[0].add_fields
+      );
+
+      const rebuilt = runner._buildMonitors(pushOptions);
+      expect(rebuilt.map(monitor => monitor.hash())).toEqual([
+        first.hash(),
+        second.hash(),
+      ]);
+    });
+
     it('runner - forwards certificateErrorSpkiAllowlist into monitor schema', async () => {
       const pem = fs.readFileSync(
         join(__dirname, '../fixtures/ca/localhost-ca.crt'),
