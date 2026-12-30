@@ -205,7 +205,7 @@ export function redactKeys(obj: Record<string, string> = {}) {
 }
 
 export function formatNetworkFields(network: NetworkInfo) {
-  const { request, response, url, browser } = network;
+  const { request, response, url, browser, errorCode } = network;
   // Perform redaction on the headers before writing results
   if (request?.headers) {
     request.headers = redactKeys(request.headers);
@@ -226,6 +226,7 @@ export function formatNetworkFields(network: NetworkInfo) {
       request,
       response,
     },
+    ...(errorCode && { error: { code: errorCode } }),
     tls: formatTLS(response?.securityDetails),
     ...(browser?.name === 'api' && { server: formatServer(response) }),
   };

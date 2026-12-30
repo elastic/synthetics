@@ -165,6 +165,7 @@ export type NetworkInfo = {
   type: string;
   request: Request;
   response: Response;
+  errorCode?: string;
   isNavigationRequest: boolean;
   requestSentTime: number;
   loadEndTime: number;

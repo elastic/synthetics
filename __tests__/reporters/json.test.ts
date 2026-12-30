@@ -201,6 +201,36 @@ describe('json reporter', () => {
     }
   });
 
+  it.each([
+    { status: -1, errorCode: 'ERR_NAME_NOT_RESOLVED' },
+    { status: 200, errorCode: 'ERR_CONTENT_LENGTH_MISMATCH' },
+    { status: -1, errorCode: undefined },
+    { status: 404, errorCode: undefined },
+  ])(
+    'writes network status $status with error code $errorCode',
+    async ({ status, errorCode }) => {
+      const network = NETWORK_INFO[1];
+      reporter.onJourneyEnd(tJourney(), {
+        timestamp,
+        options: {},
+        networkinfo: [
+          { ...network, errorCode, response: { ...network.response, status } },
+        ],
+      });
+
+      const events = await readAndCloseStreamJson();
+      const event = events.find(e => e.type === 'journey/network_info');
+      expect(event.root_fields.http.response.status).toBe(status);
+      if (errorCode) {
+        expect(event.root_fields.error).toEqual({ code: errorCode });
+      } else {
+        expect(event.root_fields).not.toHaveProperty('error');
+      }
+      expect(event).not.toHaveProperty('error');
+      expect(event.payload).not.toHaveProperty('error_code');
+    }
+  );
+
   it('emits TLS cert info and server.ip/port when response has them', () => {
     const event = formatNetworkFields({
       browser: { name: 'api', version: '' },
