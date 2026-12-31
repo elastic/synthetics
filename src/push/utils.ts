@@ -193,6 +193,13 @@ export function isAPIMonitorSupported(version: string) {
   return coerced ? semver.gte(coerced, MIN_API_MONITOR_VERSION) : false;
 }
 
+// Cron schedules are supported for project monitors only from 9.7.0 and above.
+export const MIN_CRON_SCHEDULE_VERSION = '9.7.0';
+export function isCronScheduleSupported(version: string) {
+  const coerced = semver.coerce(version);
+  return coerced ? semver.gte(coerced, MIN_CRON_SCHEDULE_VERSION) : false;
+}
+
 /**
  * Project monitors ship bundled journey code (browser + api), unlike
  * lightweight YAML monitors (http/tcp/icmp).

@@ -157,6 +157,67 @@ journey('journey 1', () => monitor.use({ id: 'j1', schedule: 8 }));`
     await rm(testJourney, { force: true });
   });
 
+  describe('cron schedules', () => {
+    const cronJourney = join(PROJECT_DIR, 'cron.journey.ts');
+    let cronServer: Awaited<ReturnType<typeof createKibanaTestServer>>;
+    const pushed = [];
+
+    const pushCron = async (kibanaVersion: string, monitorConfig: object) => {
+      cronServer = await createKibanaTestServer(kibanaVersion, false, req =>
+        pushed.push(req)
+      );
+      await fakeProjectSetup(
+        {
+          project: {
+            id: 'test-project',
+            space: 'dummy',
+            url: cronServer.PREFIX,
+          },
+        },
+        { schedule: 3, ...monitorConfig }
+      );
+      await writeFile(
+        cronJourney,
+        `import {journey, monitor} from '../../../';
+journey('cron', () => monitor.use({ id: 'cron', schedule: { cron: '30 9 * * 1-5', timezone: 'Asia/Kolkata' } }));`
+      );
+      return await runPush();
+    };
+
+    afterEach(async () => {
+      pushed.length = 0;
+      await cronServer.close();
+      await rm(cronJourney, { force: true });
+    });
+
+    it('pushes the cron expression and time zone', async () => {
+      const output = await pushCron('9.7.0', {
+        privateLocations: ['test-loc'],
+      });
+      expect(output).toContain('Pushed:');
+      expect(JSON.stringify(pushed)).toContain(
+        JSON.stringify({ cron: '30 9 * * 1-5', timezone: 'Asia/Kolkata' })
+      );
+    });
+
+    it('errors when Kibana does not support them', async () => {
+      const output = await pushCron('9.6.0', {
+        privateLocations: ['test-loc'],
+      });
+      expect(output).toContain(
+        'Cron schedules are only supported in Kibana 9.7.0 or above (current: 9.6.0)'
+      );
+    });
+
+    it('errors on public locations', async () => {
+      const output = await pushCron('9.7.0', { locations: ['us_east'] });
+      expect(output).toContain(
+        'Cron schedules are only supported on private locations'
+      );
+      expect(output).toContain('* cron - ');
+    });
+  });
+
   it('errors on duplicate browser monitors', async () => {
     await fakeProjectSetup(
       { project: { id: 'test-project', space: 'dummy', url: server.PREFIX } },

@@ -31,7 +31,12 @@ import {
   diffMonitors as diffMonitorHashIDs,
   MonitorSchema,
 } from './monitor';
-import { ALLOWED_SCHEDULES, Monitor } from '../dsl/monitor';
+import {
+  ALLOWED_SCHEDULES,
+  isCronSchedule,
+  isValidSchedule,
+  Monitor,
+} from '../dsl/monitor';
 import {
   progress,
   liveProgress,
@@ -58,10 +63,12 @@ import {
   getSizedBatches,
   isAPIMonitorSupported,
   isBulkAPISupported,
+  isCronScheduleSupported,
   isLightweightMonitorSupported,
   logDiff,
   logGroups,
   MIN_API_MONITOR_VERSION,
+  MIN_CRON_SCHEDULE_VERSION,
   printBytes,
 } from './utils';
 import { runLocal } from './run-local';
@@ -85,6 +92,22 @@ export async function push(monitors: Monitor[], options: PushOptions) {
     throw error(
       `Aborted: API journey monitors are only supported in Kibana ${MIN_API_MONITOR_VERSION} or above (current: ${options.kibanaVersion}). Please upgrade Kibana or remove API journeys before pushing.`
     );
+  }
+
+  const cronMonitors = monitors.filter(m => isCronSchedule(m.config.schedule));
+  if (
+    cronMonitors.length > 0 &&
+    !isCronScheduleSupported(options.kibanaVersion)
+  ) {
+    throw error(
+      `Aborted: Cron schedules are only supported in Kibana ${MIN_CRON_SCHEDULE_VERSION} or above (current: ${options.kibanaVersion}). Please upgrade Kibana or use an interval schedule.`
+    );
+  }
+  const publicCronMonitors = cronMonitors.filter(
+    m => m.config.locations?.length > 0
+  );
+  if (publicCronMonitors.length > 0) {
+    throw error(formatPublicCronError(publicCronMonitors));
   }
 
   progress(
@@ -211,7 +234,18 @@ function trackDuplicates(monitors: Monitor[]) {
 }
 
 export function formatDuplicateError(monitors: Set<Monitor>) {
-  let outer = bold(`Aborted: Duplicate monitors found\n`);
+  return formatMonitorsError(`Aborted: Duplicate monitors found`, monitors);
+}
+
+function formatPublicCronError(monitors: Monitor[]) {
+  return formatMonitorsError(
+    `Aborted: Cron schedules are only supported on private locations. Remove 'locations' from these monitors and from the project defaults`,
+    monitors
+  );
+}
+
+function formatMonitorsError(title: string, monitors: Iterable<Monitor>) {
+  let outer = bold(`${title}\n`);
 
   let inner = '';
   for (const monitor of monitors) {
@@ -268,10 +302,12 @@ export function validateSettings(opts: PushOptions) {
     reason = `Set default schedule in minutes for all monitors via
   - CLI '--schedule <mins>'
   - Config file 'monitors.schedule' field`;
-  } else if (opts.schedule && !ALLOWED_SCHEDULES.includes(opts.schedule)) {
-    reason = `Set default schedule(${
+  } else if (!isValidSchedule(opts.schedule)) {
+    reason = `Set default schedule(${JSON.stringify(
       opts.schedule
-    }) to one of the allowed values - ${ALLOWED_SCHEDULES.join(',')}`;
+    )}) to one of the allowed values - ${ALLOWED_SCHEDULES.join(
+      ','
+    )} or a cron schedule { cron, timezone }`;
   } else if (
     (opts.locations ?? []).length > 0 &&
     (opts?.playwrightOptions?.clientCertificates ?? []).filter(cert => {
